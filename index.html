@@ -170,7 +170,7 @@ body {
   color: #aaa;
 }
 #btn-restart {
-  margin-top: 30px;
+  margin-top: 16px;
   background: #e94560;
   color: #fff;
   border: none;
@@ -182,6 +182,31 @@ body {
   transition: transform .15s, box-shadow .15s;
 }
 #btn-restart:hover { transform: scale(1.05); box-shadow: 0 0 24px rgba(233,69,96,.5); }
+
+#last-q-wrap {
+  background: #16213e;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 20px 0 10px;
+  text-align: left;
+  font-size: 0.95rem;
+  line-height: 2;
+}
+#last-q-wrap .mini-word {
+  display: inline-block;
+  font-size: 2.5rem;
+  font-weight: 900;
+  vertical-align: middle;
+  margin: 0 6px;
+}
+#last-q-wrap .highlight { color: #e94560; font-weight: bold; }
+#last-q-wrap .correct-mark { color: #4caf50; font-weight: bold; }
+
+#avg-time {
+  margin-top: 6px;
+  color: #f5a623;
+  font-size: 1rem;
+}
 
 #feedback {
   position: fixed;
@@ -242,6 +267,10 @@ body {
     <h2>游戏结束</h2>
     <div class="final-score"><span id="final-score">0</span> <small>题</small></div>
     <p id="over-reason"></p>
+    <div id="last-q-wrap" style="display:none;">
+      <div id="last-q-detail"></div>
+    </div>
+    <p id="avg-time"></p>
     <button id="btn-restart">再 来 一 次</button>
   </div>
 
@@ -268,6 +297,9 @@ let timeLeft = 0;
 let timerInterval = null;
 let animFrame = null;
 let startTime = 0;
+let questionStartTime = 0;
+let responseTimes = [];
+let lastQuestion = null;
 
 // DOM
 const $startScreen = document.getElementById('start-screen');
@@ -282,6 +314,9 @@ const $labelB = document.getElementById('label-b');
 const $finalScore = document.getElementById('final-score');
 const $overReason = document.getElementById('over-reason');
 const $feedback = document.getElementById('feedback');
+const $lastQWrap = document.getElementById('last-q-wrap');
+const $lastQDetail = document.getElementById('last-q-detail');
+const $avgTime = document.getElementById('avg-time');
 const $btnStart = document.getElementById('btn-start');
 const $btnRestart = document.getElementById('btn-restart');
 const $optA = document.getElementById('opt-a');
@@ -370,27 +405,73 @@ function endGame(reason) {
 
   $finalScore.textContent = score;
   $overReason.textContent = reason;
+
+  // Show last question detail
+  if (lastQuestion) {
+    const q = lastQuestion;
+    const questionTypeLabel = q.questionType === 0 ? '文字（词义）' : '文字的颜色（字体色）';
+    let detailHtml = '';
+    detailHtml += `<div>显示的词：<span class="mini-word" style="color:${q.wordColor.hex}">${q.wordMeaning.name}</span>（文字含义"${q.wordMeaning.name}"，字体颜色 <span style="color:${q.wordColor.hex}">${q.wordColor.name}</span>）</div>`;
+    detailHtml += `<div>问题类型：<span class="highlight">${questionTypeLabel}</span></div>`;
+    detailHtml += `<div>正确选项：<span class="correct-mark">${q.correctAnswer.name}</span>（${q.correctSide}）</div>`;
+    if (q.playerChoice !== null) {
+      detailHtml += `<div>你的选择：<span class="highlight">${q.playerChoice}</span>（${q.playerSide}）</div>`;
+    }
+    $lastQDetail.innerHTML = detailHtml;
+    $lastQWrap.style.display = 'block';
+  } else {
+    $lastQWrap.style.display = 'none';
+  }
+
+  // Show average response time
+  if (responseTimes.length > 0) {
+    const avg = responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length;
+    $avgTime.textContent = `平均回答时间：${avg.toFixed(1)} 秒`;
+  } else {
+    $avgTime.textContent = '';
+  }
+
   showScreen($overScreen);
 }
 
 function wrongAnswer() {
   showFeedback('✘', 'wrong');
+  lastQuestion = {
+    ...currentQuestion,
+    correctSide: currentQuestion.correctAnswer === currentQuestion.optA ? 'A' : 'B',
+    playerChoice: currentQuestion.playerChoice,
+    playerSide: currentQuestion.playerSide,
+  };
   endGame('回答错误！');
 }
 
 function timeout() {
   showFeedback('⏰', 'timeout');
+  lastQuestion = {
+    ...currentQuestion,
+    correctSide: currentQuestion.correctAnswer === currentQuestion.optA ? 'A' : 'B',
+    playerChoice: null,
+    playerSide: null,
+  };
   endGame('时间到！');
 }
 
 function choose(option) {
+  const elapsed = (performance.now() - questionStartTime) / 1000;
+
   const correct = (option === 'A' && currentQuestion.correctAnswer === currentQuestion.optA) ||
                   (option === 'B' && currentQuestion.correctAnswer === currentQuestion.optB);
+
+  // Record player choice info for game-over display
+  currentQuestion.playerChoice = option === 'A' ? currentQuestion.optA.name : currentQuestion.optB.name;
+  currentQuestion.playerSide = option;
+
   if (!correct) {
     wrongAnswer();
     return;
   }
 
+  responseTimes.push(elapsed);
   score++;
   $scoreNum.textContent = score;
 
@@ -411,6 +492,7 @@ function generateAndRender() {
 
   timeLeft = timeLimit;
   startTime = performance.now();
+  questionStartTime = startTime;
 
   function tick() {
     const elapsed = (performance.now() - startTime) / 1000;
@@ -430,6 +512,8 @@ function generateAndRender() {
 function startGame() {
   score = 0;
   timeLimit = MAX_TIME;
+  responseTimes = [];
+  lastQuestion = null;
   $scoreNum.textContent = '0';
   $timerBar.style.width = '100%';
 
